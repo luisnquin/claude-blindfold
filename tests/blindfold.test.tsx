@@ -37,8 +37,7 @@ test('a stored secret reaches Bash through a file and is redacted from rows', as
 
   const asked = await $.tool.call({
     tool: 'mcp__blindfold__request',
-    name: 'API_TOKEN',
-    reason: 'call the API',
+    secrets: [{ name: 'API_TOKEN', reason: 'call the API' }],
   })
   expect(asked.deny).toBeUndefined()
 
@@ -50,10 +49,10 @@ test('a stored secret reaches Bash through a file and is redacted from rows', as
     props: {} as never,
   })
   expect((await ui.find({ type: 'Text', text: 'call the API' })) !== undefined).toBe(true)
-  await ui.input({ key: 'value', text: SECRET.slice(0, 4), kind: 'change' })
-  await ui.input({ key: 'value', text: '•'.repeat(4) + SECRET.slice(4), kind: 'change' })
-  expect((await ui.find({ key: 'value' }))?.text).toBe('•'.repeat(SECRET.length))
-  await ui.input({ key: 'value', text: '•'.repeat(SECRET.length) })
+  await ui.input({ key: 'value-API_TOKEN', text: SECRET.slice(0, 4), kind: 'change' })
+  await ui.input({ key: 'value-API_TOKEN', text: '•'.repeat(4) + SECRET.slice(4), kind: 'change' })
+  expect((await ui.find({ key: 'value-API_TOKEN' }))?.text).toBe('•'.repeat(SECRET.length))
+  await ui.input({ key: 'value-API_TOKEN', text: '•'.repeat(SECRET.length) })
 
   await $.tool.call({ tool: 'Bash', command: 'printenv' })
   expect(staged).toHaveLength(0)
@@ -98,7 +97,7 @@ test('a narrow terminal gets a button under the call and the band above the inpu
     return { text: e.text }
   })
 
-  const asked = await $.tool.call({ tool: 'mcp__blindfold__request', name: 'SUDO_PASSWORD', reason: 'sudo', tool_use_id: 'toolu_1' })
+  const asked = await $.tool.call({ tool: 'mcp__blindfold__request', secrets: [{ name: 'SUDO_PASSWORD', reason: 'sudo' }], tool_use_id: 'toolu_1' })
   expect(JSON.stringify(asked)).toContain('enter SUDO_PASSWORD')
 
   const row = await $.ui.mount({
@@ -116,6 +115,51 @@ test('a narrow terminal gets a button under the call and the band above the inpu
     component: 'AbovePrompt',
     props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 60 } as never,
   })
-  await band.input({ key: 'value', text: 'hunter22' })
-  expect(submitted).toEqual(['blindfold: SUDO_PASSWORD is stored. Use it as $SUDO_PASSWORD in Bash.'])
+  await band.input({ key: 'value-SUDO_PASSWORD', text: 'hunter22' })
+  expect(submitted).toEqual(['blindfold: SUDO_PASSWORD stored. Use $SUDO_PASSWORD in Bash.'])
+})
+
+test('a login asks for several secrets in one form and wakes the agent once', async ($, on) => {
+  const submitted: string[] = []
+  let closes = 0
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('ui.close', () => {
+    closes += 1
+    return { value: undefined }
+  })
+  on('prompt.submit', (_$, e) => {
+    submitted.push(e.text)
+    return { text: e.text }
+  })
+
+  await $.tool.call({
+    tool: 'mcp__blindfold__request',
+    secrets: [
+      { name: 'LOGIN_USER', reason: 'login' },
+      { name: 'LOGIN_PASSWORD', reason: 'login' },
+      { name: 'LOGIN_OTP', reason: 'login' },
+    ],
+  })
+
+  const ui = await $.ui.mount({
+    plugin: 'blindfold',
+    surface: 'terminal',
+    component: 'Pane',
+    requestId: 'blindfold',
+    props: {} as never,
+  })
+  expect((await ui.find({ key: 'value-LOGIN_PASSWORD' })) !== undefined).toBe(true)
+
+  await ui.input({ key: 'value-LOGIN_PASSWORD', text: 'pw' })
+  await ui.input({ key: 'value-LOGIN_USER', text: 'me' })
+  expect(submitted).toEqual([])
+  expect(closes).toBe(0)
+
+  await ui.press({ key: 'cancel' })
+  expect(closes).toBe(1)
+  expect(submitted).toEqual(['blindfold: LOGIN_PASSWORD, LOGIN_USER stored. Use $LOGIN_PASSWORD, $LOGIN_USER in Bash. The user declined to provide LOGIN_OTP.'])
+
+  const again = await $.tool.call({ tool: 'mcp__blindfold__request', secrets: [{ name: 'LOGIN_USER', reason: 'login' }] })
+  expect(JSON.stringify(again)).toContain('already stored')
 })

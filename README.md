@@ -34,7 +34,7 @@ Then run `/reload-plugins` inside a session, or start a new one.
 Ask for something that needs a secret, such as `run sudo ls`. When sudo says it needs a password, the agent asks blindfold for `SUDO_PASSWORD` and ends its turn:
 
 ```
-● blindfold - request (MCP)(name: "SUDO_PASSWORD", reason: "sudo needs a password to run ls")
+● blindfold - request (MCP)(secrets: [{"name": "SUDO_PASSWORD", "reason": "sudo needs a password to run ls"}])
   ⎿ Asked the user for SUDO_PASSWORD. End your turn now; a message will say when it is stored.
 
 ╭ blindfold ──────────────────────────────────────╮
@@ -46,7 +46,8 @@ Ask for something that needs a secret, such as `run sudo ls`. When sudo says it 
 ```
 
 - **Type or paste it.** The field shows one `•` per character. Enter stores it, `cancel` tells the agent you declined, and `from clipboard` reads the clipboard as a last resort.
-- **The agent picks up by itself.** Once the value is stored, blindfold sends `blindfold: SUDO_PASSWORD is stored` as a prompt, and the agent runs `printf '%s\n' "$SUDO_PASSWORD" | sudo -S ls`.
+- **Several at once.** A login asks for `LOGIN_USER` and `LOGIN_PASSWORD` in one call, and the prompt shows one field per name. Enter stores the field it is in, `cancel` declines every field still open, and `from clipboard` fills the top one.
+- **The agent picks up by itself.** Once every field is stored or declined, blindfold sends one prompt such as `blindfold: SUDO_PASSWORD stored. Use $SUDO_PASSWORD in Bash.`, and the agent runs `printf '%s\n' "$SUDO_PASSWORD" | sudo -S ls`.
 - **Works on narrow screens.** Claude Code only opens a pane by itself on terminals at least 144 columns wide. On a narrower one (a phone, a split), tap `enter SUDO_PASSWORD` under the request, or run `/blindfold`. A pane you open yourself fits any width. If no other mod uses the band above the prompt, the field shows there too.
 - **Asked once per session.** The agent reuses a stored name for the rest of the session.
 
@@ -55,7 +56,7 @@ Ask for something that needs a secret, such as `run sudo ls`. When sudo says it 
 Claude Blindfold is a [mod](https://code.claude.com/docs/en/plugins/mods/overview):
 
 1. It adds a short section to the system prompt and registers the `mcp__blindfold__request` tool. The section tells the agent to call the tool on its own whenever a command needs a secret (sudo saying "a password is required", an API answering 401, a token variable being unset), instead of suggesting `! <command>` or asking you to paste the value into the chat.
-2. The tool returns at once and opens the prompt. The value you enter is kept in the session's plugin state, never in a message.
+2. The tool takes a list of names, returns at once and opens the prompt. The values you enter is kept in the session's plugin state, never in a message.
 3. Before each Bash call, it checks the command for `$NAME` or `${NAME}`. For each name it finds, it writes `export NAME='value'` to a file only you can read in `$XDG_RUNTIME_DIR/claude-blindfold/` (or `/tmp`), and prefixes the command so the shell sources and deletes that file first. The command the agent wrote, and the one shown in the transcript, keep only `$NAME`. Commands that don't name a secret get nothing.
 4. Every row written to the transcript passes through it first. Text and tool results have the value replaced with `[REDACTED:NAME]`, along with its common encodings for values of 8 or more characters: JSON-escaped, URL-encoded, base64 (padded, unpadded and URL-safe) and hex.
 

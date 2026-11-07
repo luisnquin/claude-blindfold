@@ -5,7 +5,8 @@ declare module 'claude-code' {
     blindfold: {
       secrets: Record<string, string>
       pending: SecretRequest[]
-      draft: string
+      draft: Record<string, string>
+      outcomes: Record<string, 'stored' | 'declined'>
     }
   }
 }
