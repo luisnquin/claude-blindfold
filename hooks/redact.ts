@@ -36,12 +36,13 @@ export function formsOf(value: string): string[] {
   return [...forms].filter(form => form.length > 0).sort((a, b) => b.length - a.length)
 }
 
-export function redact(text: string, secrets: Record<string, string>): string {
+export function redact(text: string, secrets: Record<string, string>, retired: [string, string][] = []): string {
+  const forms = [...Object.entries(secrets), ...retired]
+    .flatMap(([name, value]) => formsOf(value).map(form => [name, form] as const))
+    .sort((a, b) => b[1].length - a[1].length)
   let out = text
-  for (const [name, value] of Object.entries(secrets)) {
-    for (const form of formsOf(value)) {
-      if (out.includes(form)) out = out.split(form).join(`[REDACTED:${name}]`)
-    }
+  for (const [name, form] of forms) {
+    if (out.includes(form)) out = out.split(form).join(`[REDACTED:${name}]`)
   }
   return out
 }

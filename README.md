@@ -49,7 +49,7 @@ Ask for something that needs a secret, such as `run sudo ls`. When sudo says it 
 - **Several at once.** A login asks for `LOGIN_USER` and `LOGIN_PASSWORD` in one call, and the prompt shows one field per name. Enter stores the field it is in, `cancel` declines every field still open, and `from clipboard` fills the top one.
 - **The agent picks up by itself.** Once every field is stored or declined, blindfold sends one prompt such as `blindfold: SUDO_PASSWORD stored. Use $SUDO_PASSWORD in Bash.`, and the agent runs `printf '%s\n' "$SUDO_PASSWORD" | sudo -S ls`.
 - **Works on narrow screens.** Claude Code only opens a pane by itself on terminals at least 144 columns wide. On a narrower one (a phone, a split), tap `enter SUDO_PASSWORD` under the request, or run `/blindfold`. A pane you open yourself fits any width. If no other mod uses the band above the prompt, the field shows there too.
-- **Asked once per session.** The agent reuses a stored name for the rest of the session.
+- **Asked once per session.** The agent reuses a stored name for the rest of the session. If the value is rejected (wrong password, 401), it asks again with `replace: true`; the new value replaces the old one, and the old one stays redacted.
 
 ## How It Works
 

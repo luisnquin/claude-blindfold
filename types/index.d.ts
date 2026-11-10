@@ -6,6 +6,7 @@ declare module 'claude-code' {
       secrets: Record<string, string>
       pending: SecretRequest[]
       draft: Record<string, string>
+      retired: [string, string][]
       outcomes: Record<string, 'stored' | 'declined'>
     }
   }

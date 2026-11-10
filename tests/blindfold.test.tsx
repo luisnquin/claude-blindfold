@@ -11,6 +11,10 @@ test('redacts the raw value and its encodings', () => {
   }
 })
 
+test('a longer retired value is redacted whole', () => {
+  expect(redact('hunter22 hunter2', { PW: 'hunter2' }, [['PW', 'hunter22']])).toBe('[REDACTED:PW] [REDACTED:PW]')
+})
+
 test('only names written as shell variables are referenced', () => {
   const names = ['API_TOKEN', 'API']
   expect(referenced('curl -H "x: $API_TOKEN"', names)).toEqual(['API_TOKEN'])
@@ -162,4 +166,19 @@ test('a login asks for several secrets in one form and wakes the agent once', as
 
   const again = await $.tool.call({ tool: 'mcp__blindfold__request', secrets: [{ name: 'LOGIN_USER', reason: 'login' }] })
   expect(JSON.stringify(again)).toContain('already stored')
+
+  const replaced = await $.tool.call({ tool: 'mcp__blindfold__request', secrets: [{ name: 'LOGIN_PASSWORD', reason: 'rejected', replace: true }] })
+  expect(JSON.stringify(replaced)).toContain('Asked the user for LOGIN_PASSWORD')
+  await ui.unmount()
+  const retry = await $.ui.mount({ plugin: 'blindfold', surface: 'terminal', component: 'Pane', requestId: 'blindfold', props: {} as never })
+  await retry.input({ key: 'value-LOGIN_PASSWORD', text: 'pw2' })
+  expect(submitted.at(-1)).toBe('blindfold: LOGIN_PASSWORD stored. Use $LOGIN_PASSWORD in Bash.')
+
+  const row = await $.session.append({
+    message: { type: 'user', role: 'user', content: [{ type: 'text', text: 'old pw new pw2' }] },
+    door: 'tool-result',
+    origin: { kind: 'tool', tool: 'Bash' },
+    uuid: '00000000-0000-4000-8000-000000000001',
+  })
+  expect(JSON.stringify(row)).toContain('old [REDACTED:LOGIN_PASSWORD] new [REDACTED:LOGIN_PASSWORD]')
 })

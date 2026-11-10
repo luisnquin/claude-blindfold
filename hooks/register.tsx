@@ -11,12 +11,14 @@ const NAME = /^[A-Z_][A-Z0-9_]*$/
 const secrets = atom({ plugin: 'blindfold', key: 'secrets' } as const, {})
 const pending = atom({ plugin: 'blindfold', key: 'pending' } as const, [])
 const draft = atom({ plugin: 'blindfold', key: 'draft' } as const, {})
+const retired = atom({ plugin: 'blindfold', key: 'retired' } as const, [])
 const outcomes = atom({ plugin: 'blindfold', key: 'outcomes' } as const, {})
 
 const INSTRUCTIONS = [
   '# Secrets (blindfold)',
   `Get every secret (sudo password, API token, passphrase) through ${TOOL}, on your own, as soon as a command needs one: sudo says "a password is required", an API answers 401, a token variable is unset.`,
   'Ask for everything one task needs in a single call, e.g. a login\'s USERNAME and PASSWORD together.',
+  'If a stored secret is rejected (wrong password, 401), ask for it again with replace: true.',
   'Never suggest running the command with `!`, ask for the secret in chat, or read one from the clipboard or a file.',
   'After the call end your turn; one message says when all of them are stored or declined. Use it only in Bash as a shell variable, e.g. `printf \'%s\\n\' "$SUDO_PASSWORD" | sudo -S <cmd>`. You see it as [REDACTED:NAME]; never print or transform it.',
 ].join('\n')
@@ -31,7 +33,15 @@ async function store($: EngineInterface, name: string, value: string): Promise<v
     $.ui.toast(`${name}: empty value ignored`)
     return
   }
-  await update($, secrets, all => ({ ...all, [name]: value }))
+  let old: string | undefined
+  await update($, secrets, all => {
+    old = all[name]
+    return { ...all, [name]: value }
+  })
+  if (old !== undefined && old !== value) {
+    const gone = old
+    await update($, retired, list => [...list, [name, gone]])
+  }
   $.ui.toast(`${name} stored`)
   await settle($, [name], 'stored')
 }
@@ -87,6 +97,7 @@ export const register: Register = on => {
               properties: {
                 name: { type: 'string', description: 'UPPER_SNAKE variable name, e.g. GITHUB_TOKEN' },
                 reason: { type: 'string', description: 'Why the secret is needed, shown to the user' },
+                replace: { type: 'boolean', description: 'Ask again even if already stored, e.g. after the stored value was rejected' },
               },
               required: ['name', 'reason'],
             },
@@ -115,17 +126,26 @@ export const register: Register = on => {
   on('tool.call', { tool: TOOL }, async ($, e) => {
     const items: unknown[] = Array.isArray((e as { secrets?: unknown }).secrets) ? (e as { secrets: unknown[] }).secrets : []
     const asked = items.map(item => {
-      const one = (item ?? {}) as { name?: unknown; reason?: unknown }
-      return { name: typeof one.name === 'string' ? one.name : '', reason: typeof one.reason === 'string' ? one.reason : '' }
+      const one = (item ?? {}) as { name?: unknown; reason?: unknown; replace?: unknown }
+      return {
+        name: typeof one.name === 'string' ? one.name : '',
+        reason: typeof one.reason === 'string' ? one.reason : '',
+        replace: one.replace === true,
+      }
     })
     if (asked.length === 0) return { deny: 'secrets must list at least one { name, reason }.' }
     const bad = asked.find(one => !NAME.test(one.name))
     if (bad !== undefined) return { deny: `${bad.name || '(empty)'} is not an UPPER_SNAKE variable name.` }
 
     const stored = await read($, secrets)
-    const fresh = asked.filter((one, i) => !(one.name in stored) && asked.findIndex(other => other.name === one.name) === i)
-    const already = asked.filter(one => one.name in stored).map(one => one.name)
-    const known = already.length > 0 ? ` ${already.join(', ')} already stored; use as ${already.map(name => `$${name}`).join(', ')}.` : ''
+    const ask = asked.filter(one => one.replace || !(one.name in stored))
+    const fresh = ask
+      .filter((one, i) => ask.findIndex(other => other.name === one.name) === i)
+      .map(({ name, reason }) => ({ name, reason }))
+    const already = [...new Set(asked.filter(one => one.name in stored && !fresh.some(f => f.name === one.name)).map(one => one.name))]
+    const known = already.length > 0
+      ? ` ${already.join(', ')} already stored; use as ${already.map(name => `$${name}`).join(', ')}, or pass replace: true to ask again.`
+      : ''
     if (fresh.length === 0) return { result: `Nothing to ask.${known}` }
 
     const names = fresh.map(one => one.name)
@@ -167,15 +187,17 @@ export const register: Register = on => {
   on('session.append', async ($, e, next) => {
     const all = await read($, secrets)
     if (Object.keys(all).length === 0) return next(e)
+    const old = await read($, retired)
+    const hide = (text: string) => redact(text, all, old)
 
     const content = e.message.content.map(block => {
-      if (block.type === 'text' && typeof block.text === 'string') return { ...block, text: redact(block.text, all) }
+      if (block.type === 'text' && typeof block.text === 'string') return { ...block, text: hide(block.text) }
       if (block.type === 'tool_result') {
-        if (typeof block.content === 'string') return { ...block, content: redact(block.content, all) }
+        if (typeof block.content === 'string') return { ...block, content: hide(block.content) }
         if (Array.isArray(block.content)) {
           return {
             ...block,
-            content: block.content.map(part => (part.type === 'text' && typeof part.text === 'string' ? { ...part, text: redact(part.text, all) } : part)),
+            content: block.content.map(part => (part.type === 'text' && typeof part.text === 'string' ? { ...part, text: hide(part.text) } : part)),
           }
         }
       }
