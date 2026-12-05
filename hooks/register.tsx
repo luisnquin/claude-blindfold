@@ -13,6 +13,7 @@ const pending = atom({ plugin: 'blindfold', key: 'pending' } as const, [])
 const draft = atom({ plugin: 'blindfold', key: 'draft' } as const, {})
 const retired = atom({ plugin: 'blindfold', key: 'retired' } as const, [])
 const outcomes = atom({ plugin: 'blindfold', key: 'outcomes' } as const, {})
+const shown = atom({ plugin: 'blindfold', key: 'shown' } as const, [])
 
 const INSTRUCTIONS = [
   '# Secrets (blindfold)',
@@ -48,6 +49,7 @@ async function store($: EngineInterface, name: string, value: string): Promise<v
 
 async function settle($: EngineInterface, names: string[], outcome: 'stored' | 'declined'): Promise<void> {
   await update($, draft, all => Object.fromEntries(Object.entries(all).filter(([name]) => !names.includes(name))))
+  await update($, shown, list => list.filter(name => !names.includes(name)))
   await update($, outcomes, all => ({ ...all, ...Object.fromEntries(names.map(name => [name, outcome])) }))
   const left = await update($, pending, list => list.filter(one => !names.includes(one.name)))
   if (left.length > 0) return
@@ -243,28 +245,40 @@ export const register: Register = on => {
 async function form($: EngineInterface, ui: Pick<Elements['terminal'], 'Box' | 'Text' | 'Input' | 'Button'>, list: SecretRequest[]) {
   const { Box, Text, Input, Button } = ui
   const typed = await read($, draft)
+  const visible = await read($, shown)
   const names = list.map(one => one.name)
   const [first] = names
 
   return (
     <Box flexDirection="column">
-      {list.map((request, i) => (
-        <Box key={`ask-${request.name}`} flexDirection="column">
-          <Text>
-            The agent asks for <Text bold>{request.name}</Text>
-          </Text>
-          <Text dimColor>{request.reason}</Text>
-          <Input
-            key={`value-${request.name}`}
-            label="value"
-            placeholder="type or paste, Enter to store"
-            value={MASK.repeat(Array.from(typed[request.name] ?? '').length)}
-            autoFocus={i === 0 || undefined}
-            onInput={value => void update($, draft, all => ({ ...all, [request.name]: unmask(value, all[request.name] ?? '') }))}
-            onSubmit={async value => store($, request.name, unmask(value, (await read($, draft))[request.name] ?? ''))}
-          />
-        </Box>
-      ))}
+      {list.map((request, i) => {
+        const plain = visible.includes(request.name)
+        return (
+          <Box key={`ask-${request.name}`} flexDirection="column">
+            <Text>
+              The agent asks for <Text bold>{request.name}</Text>
+            </Text>
+            <Text dimColor>{request.reason}</Text>
+            <Box flexDirection="row" gap={1}>
+              <Input
+                key={`value-${request.name}`}
+                label="value"
+                placeholder="type or paste, Enter to store"
+                value={plain ? (typed[request.name] ?? '') : MASK.repeat(Array.from(typed[request.name] ?? '').length)}
+                autoFocus={i === 0 || undefined}
+                onInput={value => void update($, draft, all => ({ ...all, [request.name]: plain ? value : unmask(value, all[request.name] ?? '') }))}
+                onSubmit={async value => store($, request.name, plain ? value : unmask(value, (await read($, draft))[request.name] ?? ''))}
+              />
+              <Button
+                key={`toggle-${request.name}`}
+                plain
+                label={plain ? '\u{F06E}' : '\u{F070}'}
+                onPress={() => void update($, shown, all => (plain ? all.filter(name => name !== request.name) : [...all, request.name]))}
+              />
+            </Box>
+          </Box>
+        )
+      })}
       <Box flexDirection="row" gap={8} marginTop={1}>
         <Button key="cancel" label="cancel" onPress={() => void settle($, names, 'declined')} />
         <Button

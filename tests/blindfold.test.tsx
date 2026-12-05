@@ -56,6 +56,9 @@ test('a stored secret reaches Bash through a file and is redacted from rows', as
   await ui.input({ key: 'value-API_TOKEN', text: SECRET.slice(0, 4), kind: 'change' })
   await ui.input({ key: 'value-API_TOKEN', text: '•'.repeat(4) + SECRET.slice(4), kind: 'change' })
   expect((await ui.find({ key: 'value-API_TOKEN' }))?.text).toBe('•'.repeat(SECRET.length))
+  await ui.press({ key: 'toggle-API_TOKEN' })
+  expect((await ui.find({ key: 'value-API_TOKEN' }))?.text).toBe(SECRET)
+  await ui.press({ key: 'toggle-API_TOKEN' })
   await ui.input({ key: 'value-API_TOKEN', text: '•'.repeat(SECRET.length) })
 
   await $.tool.call({ tool: 'Bash', command: 'printenv' })

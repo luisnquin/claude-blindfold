@@ -8,6 +8,7 @@ declare module 'claude-code' {
       draft: Record<string, string>
       retired: [string, string][]
       outcomes: Record<string, 'stored' | 'declined'>
+      shown: string[]
     }
   }
 }
