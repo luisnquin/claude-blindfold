@@ -47,11 +47,23 @@ async function store($: EngineInterface, name: string, value: string): Promise<v
   await settle($, [name], 'stored')
 }
 
-async function settle($: EngineInterface, names: string[], outcome: 'stored' | 'declined'): Promise<void> {
+async function resetFields($: EngineInterface, names: string[]): Promise<void> {
   await update($, draft, all => Object.fromEntries(Object.entries(all).filter(([name]) => !names.includes(name))))
   await update($, shown, list => list.filter(name => !names.includes(name)))
+}
+
+// Dictation can still deliver text after the request it was meant for is gone.
+async function type($: EngineInterface, request: SecretRequest, value: string, plain: boolean): Promise<void> {
+  const { name, toolUseId } = request
+  const list = await read($, pending)
+  if (!list.some(one => one.name === name && one.toolUseId === toolUseId)) return
+  await update($, draft, all => ({ ...all, [name]: plain ? value : unmask(value, all[name] ?? '') }))
+}
+
+async function settle($: EngineInterface, names: string[], outcome: 'stored' | 'declined'): Promise<void> {
   await update($, outcomes, all => ({ ...all, ...Object.fromEntries(names.map(name => [name, outcome])) }))
   const left = await update($, pending, list => list.filter(one => !names.includes(one.name)))
+  await resetFields($, names)
   if (left.length > 0) return
 
   await $.ui.close({ id: PANE })
@@ -155,6 +167,7 @@ export const register: Register = on => {
       ...all.filter(one => !names.includes(one.name)),
       ...fresh.map(one => ({ ...one, toolUseId: e.tool_use_id })),
     ])
+    await resetFields($, names)
     const opened = await openPane($, list.length)
     const joined = names.join(', ')
     if (!opened.isPlaced) {
@@ -266,7 +279,7 @@ async function form($: EngineInterface, ui: Pick<Elements['terminal'], 'Box' | '
                 placeholder="type or paste, Enter to store"
                 value={plain ? (typed[request.name] ?? '') : MASK.repeat(Array.from(typed[request.name] ?? '').length)}
                 autoFocus={i === 0 || undefined}
-                onInput={value => void update($, draft, all => ({ ...all, [request.name]: plain ? value : unmask(value, all[request.name] ?? '') }))}
+                onInput={value => void type($, request, value, plain)}
                 onSubmit={async value => store($, request.name, plain ? value : unmask(value, (await read($, draft))[request.name] ?? ''))}
               />
               <Button

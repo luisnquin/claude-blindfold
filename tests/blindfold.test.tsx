@@ -185,3 +185,33 @@ test('a login asks for several secrets in one form and wakes the agent once', as
   })
   expect(JSON.stringify(row)).toContain('old [REDACTED:LOGIN_PASSWORD] new [REDACTED:LOGIN_PASSWORD]')
 })
+
+test('asking again for the same name starts from an empty, hidden field', async ($, on) => {
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('ui.close', () => ({ value: undefined }))
+  on('prompt.submit', (_$, e) => ({ text: e.text }))
+  const ask = (id: string) =>
+    $.tool.call({ tool: 'mcp__blindfold__request', secrets: [{ name: 'PW', reason: 'login' }], tool_use_id: id })
+  const mount = () =>
+    $.ui.mount({ plugin: 'blindfold', surface: 'terminal', component: 'Pane', requestId: 'blindfold', props: {} as never })
+
+  await ask('toolu_1')
+  const first = await mount()
+  await first.press({ key: 'toggle-PW' })
+  await first.input({ key: 'value-PW', text: 'dictated noise', kind: 'change' })
+  expect((await first.find({ key: 'value-PW' }))?.text).toBe('dictated noise')
+  await first.unmount()
+
+  await ask('toolu_2')
+  const second = await mount()
+  expect((await second.find({ key: 'value-PW' }))?.text ?? '').toBe('')
+  await second.input({ key: 'value-PW', text: 'typo', kind: 'change' })
+  expect((await second.find({ key: 'value-PW' }))?.text).toBe('••••')
+  await second.press({ key: 'cancel' })
+  await second.unmount()
+
+  await ask('toolu_3')
+  const third = await mount()
+  expect((await third.find({ key: 'value-PW' }))?.text ?? '').toBe('')
+})
